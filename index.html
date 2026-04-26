@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Connect 4</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --red: #e8341c; --yellow: #f5c518;
+  --board-bg: #1b3d6e; --board-shadow: #0f2548; --hole: #07111f;
+  --bg: #07111f; --surface: #111f35; --surface2: #1a2f4a;
+  --text: #e8e4d8; --muted: #4a6480; --border: rgba(255,255,255,0.07);
+}
+body {
+  background: var(--bg); color: var(--text);
+  font-family: 'Share Tech Mono', monospace;
+  min-height: 100vh; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 1.5rem 1rem; position: relative;
+}
+body::before {
+  content: ''; position: fixed; inset: 0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,0.06) 3px, rgba(0,0,0,0.06) 4px);
+  pointer-events: none; z-index: 100;
+}
+#cheat-flash { position: fixed; inset: 0; background: white; opacity: 0; pointer-events: none; z-index: 9999; }
+#cheat-flash.flash { animation: gtaFlash 0.45s ease-out forwards; }
+@keyframes gtaFlash { 0%{opacity:0} 15%{opacity:0.85} 100%{opacity:0} }
+
+.title { font-family: 'Bebas Neue', sans-serif; font-size: clamp(2.8rem,10vw,4.5rem); letter-spacing: 0.12em; line-height: 1; text-align: center; }
+.title .c-red { color: var(--red); } .title .c-yellow { color: var(--yellow); }
+.subtitle { font-size: 0.65rem; color: var(--muted); letter-spacing: 0.2em; text-transform: uppercase; margin-top: 0.25rem; text-align: center; }
+
+/* ── SCREENS ── */
+.screen { display: none; flex-direction: column; align-items: center; gap: 1.5rem; width: 100%; max-width: 420px; }
+.screen.active { display: flex; }
+#game.active { max-width: 520px; }
+
+/* ── LOBBY ── */
+.lobby-card { width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
+.card-label { font-size: 0.6rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); }
+.name-input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: 'Share Tech Mono', monospace; font-size: 0.9rem; padding: 0.55rem 0.85rem; outline: none; transition: border-color 0.2s; letter-spacing: 0.06em; }
+.name-input::placeholder { color: var(--muted); }
+.name-input:focus { border-color: rgba(255,255,255,0.25); }
+.color-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.color-opt { position: relative; }
+.color-opt input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; }
+.color-opt label { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.85rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); cursor: pointer; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); transition: border-color 0.2s, color 0.2s, background 0.2s; user-select: none; }
+.color-opt input:checked + label { color: var(--text); background: var(--surface2); }
+.color-opt input[value="red"]:checked    + label { border-color: var(--red); }
+.color-opt input[value="yellow"]:checked + label { border-color: var(--yellow); }
+.cdot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.cdot.red { background: var(--red); } .cdot.yellow { background: var(--yellow); }
+.screen-error { font-size: 0.65rem; color: var(--red); letter-spacing: 0.1em; min-height: 1rem; text-align: center; }
+.btn-primary { width: 100%; padding: 0.8rem 1rem; background: var(--surface2); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: var(--text); font-family: 'Share Tech Mono', monospace; font-size: 0.8rem; letter-spacing: 0.18em; text-transform: uppercase; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.btn-primary:hover { background: #243a5e; border-color: rgba(255,255,255,0.22); }
+.btn-primary:active { transform: scale(0.99); }
+.btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── WAITING ── */
+.waiting-box { width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; display: flex; flex-direction: column; align-items: center; gap: 1.25rem; text-align: center; }
+.waiting-link { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem 0.85rem; font-size: 0.72rem; color: var(--muted); word-break: break-all; letter-spacing: 0.04em; }
+.copy-btn { padding: 0.55rem 1.2rem; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: 'Share Tech Mono', monospace; font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; transition: background 0.15s; }
+.copy-btn:hover { background: #243a5e; }
+.pulse-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--yellow); animation: pulseDot 1.2s ease-in-out infinite; }
+@keyframes pulseDot { 0%,100%{opacity:0.3;transform:scale(0.8)} 50%{opacity:1;transform:scale(1.2)} }
+
+/* ── GAME ── */
+.status-bar { width: 100%; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0.75rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 1rem; }
+.player-tag { display: flex; align-items: center; gap: 0.5rem; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); transition: color 0.25s; overflow: hidden; }
+.player-tag .pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100px; }
+.player-tag.right { flex-direction: row-reverse; }
+.player-tag.active { color: var(--text); }
+.dot { width: 13px; height: 13px; border-radius: 50%; flex-shrink: 0; transition: box-shadow 0.25s; }
+.dot.red { background: var(--red); } .dot.yellow { background: var(--yellow); }
+.player-tag.active .dot.red    { box-shadow: 0 0 10px var(--red); }
+.player-tag.active .dot.yellow { box-shadow: 0 0 10px var(--yellow); }
+.turn-label { font-size: 0.65rem; color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; text-align: center; white-space: nowrap; }
+.board-wrap { width: 100%; position: relative; }
+.arrows-row { display: grid; grid-template-columns: repeat(7,1fr); gap: 5px; padding: 0 5px; margin-bottom: 5px; height: 22px; }
+.arrow-btn { background: none; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 4px; transition: background 0.15s; }
+.arrow-btn:hover { background: rgba(255,255,255,0.05); }
+.arrow-btn:disabled { cursor: not-allowed; }
+.arrow-shape { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid var(--muted); opacity: 0; transition: opacity 0.15s, border-top-color 0.15s; }
+.arrow-btn:not(:disabled):hover .arrow-shape { opacity: 1; }
+.turn-red    .arrow-btn:not(:disabled):hover .arrow-shape { border-top-color: var(--red); }
+.turn-yellow .arrow-btn:not(:disabled):hover .arrow-shape { border-top-color: var(--yellow); }
+.board { background: var(--board-bg); border-radius: 12px; padding: 8px; display: grid; grid-template-columns: repeat(7,1fr); gap: 6px; box-shadow: 0 8px 0 var(--board-shadow), 0 14px 32px rgba(0,0,0,0.6); width: 100%; }
+.cell { aspect-ratio: 1; border-radius: 50%; background: var(--hole); position: relative; overflow: hidden; box-shadow: inset 0 3px 8px rgba(0,0,0,0.55); cursor: pointer; }
+.disc { position: absolute; inset: 0; border-radius: 50%; transform: translateY(-400%); }
+.disc.placed { animation: dropIn 0.32s cubic-bezier(0.22,1.5,0.5,1) forwards; }
+.disc.red    { background: radial-gradient(circle at 36% 34%, #ff6a4d, var(--red) 58%, #9e1f0a); }
+.disc.yellow { background: radial-gradient(circle at 36% 34%, #fff0a0, var(--yellow) 55%, #9a7500); }
+@keyframes dropIn { from{transform:translateY(-400%)} to{transform:translateY(0)} }
+.disc.winner { animation: winPulse 0.65s ease-in-out infinite alternate; }
+@keyframes winPulse { from{filter:brightness(1)} to{filter:brightness(1.4);box-shadow:0 0 20px currentColor} }
+.message-box { width: 100%; text-align: center; padding: 0.75rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-height: 58px; display: flex; align-items: center; justify-content: center; transition: border-color 0.3s, color 0.3s; }
+.message-box.idle    { font-size: 0.7rem; letter-spacing: 0.2em; color: var(--muted); }
+.message-box.win     { font-family: 'Bebas Neue', sans-serif; font-size: clamp(1.4rem,5vw,2rem); letter-spacing: 0.1em; }
+.message-box.win.red { border-color: var(--red); color: var(--red); }
+.message-box.win.yellow { border-color: var(--yellow); color: var(--yellow); }
+.message-box.draw    { font-family: 'Bebas Neue', sans-serif; font-size: clamp(1.4rem,5vw,2rem); letter-spacing: 0.1em; border-color: var(--muted); color: var(--muted); }
+.controls { display: flex; gap: 0.75rem; width: 100%; }
+.btn { flex: 1; padding: 0.65rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-family: 'Share Tech Mono', monospace; font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.btn:hover  { background: var(--surface2); border-color: rgba(255,255,255,0.15); }
+.btn:active { transform: scale(0.98); }
+
+/* cheat toast */
+#cheat-toast { position: fixed; bottom: 1.2rem; left: 1.2rem; font-size: 0.6rem; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0; pointer-events: none; z-index: 9998; transition: opacity 0.3s; }
+#cheat-toast.red-toast    { color: var(--red); }
+#cheat-toast.yellow-toast { color: var(--yellow); }
+#cheat-toast.show { opacity: 1; }
+
+@keyframes blink { 0%,100%{opacity:0.2} 50%{opacity:1} }
+.thinking span { animation: blink 1.1s infinite; }
+.thinking span:nth-child(2) { animation-delay: 0.18s; }
+.thinking span:nth-child(3) { animation-delay: 0.36s; }
+</style>
+</head>
+<body>
+<div id="cheat-flash"></div>
+<div id="cheat-toast"></div>
+
+<!-- ── SCREEN: HOME ── -->
+<div id="screen-home" class="screen active">
+  <div>
+    <div class="title"><span class="c-red">CON</span><span class="c-yellow">NECT</span> <span>4</span></div>
+    <div class="subtitle">drop &bull; connect &bull; win</div>
+  </div>
+  <div class="lobby-card">
+    <div class="card-label">Your Name</div>
+    <input class="name-input" id="home-name" type="text" placeholder="Enter your name" maxlength="16" autocomplete="off" />
+    <div>
+      <div class="card-label" style="margin-bottom:0.5rem">Your Color</div>
+      <div class="color-row">
+        <div class="color-opt">
+          <input type="radio" name="homecolor" id="home-red" value="red" checked />
+          <label for="home-red"><div class="cdot red"></div>Red</label>
+        </div>
+        <div class="color-opt">
+          <input type="radio" name="homecolor" id="home-yellow" value="yellow" />
+          <label for="home-yellow"><div class="cdot yellow"></div>Yellow</label>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="screen-error" id="home-error"></div>
+  <button class="btn-primary" id="btn-create" onclick="createGame()">&#9654;&nbsp; Create Game &amp; Get Link</button>
+</div>
+
+<!-- ── SCREEN: WAITING ── -->
+<div id="screen-waiting" class="screen">
+  <div>
+    <div class="title"><span class="c-red">CON</span><span class="c-yellow">NECT</span> <span>4</span></div>
+    <div class="subtitle">waiting for opponent</div>
+  </div>
+  <div class="waiting-box">
+    <div class="pulse-dot"></div>
+    <div style="font-size:0.7rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted)">Share this link with your friend</div>
+    <div class="waiting-link" id="share-link"></div>
+    <button class="copy-btn" onclick="copyLink()">&#x2398; Copy Link</button>
+    <div style="font-size:0.62rem;color:var(--muted);letter-spacing:0.1em;text-transform:uppercase" id="waiting-status">Waiting for Player 2 to join...</div>
+  </div>
+</div>
+
+<!-- ── SCREEN: JOIN ── -->
+<div id="screen-join" class="screen">
+  <div>
+    <div class="title"><span class="c-red">CON</span><span class="c-yellow">NECT</span> <span>4</span></div>
+    <div class="subtitle">you've been challenged</div>
+  </div>
+  <div class="lobby-card">
+    <div class="card-label" id="join-opponent-label">Opponent is waiting...</div>
+    <div class="card-label" style="margin-top:0.5rem">Your Name</div>
+    <input class="name-input" id="join-name" type="text" placeholder="Enter your name" maxlength="16" autocomplete="off" />
+    <div style="font-size:0.7rem;color:var(--muted);letter-spacing:0.06em" id="join-color-note">Your color will be assigned automatically</div>
+  </div>
+  <div class="screen-error" id="join-error"></div>
+  <button class="btn-primary" onclick="joinGame()">&#9654;&nbsp; Join Game</button>
+</div>
+
+<!-- ── SCREEN: GAME ── -->
+<div id="game" class="screen">
+  <div>
+    <div class="title"><span class="c-red">CON</span><span class="c-yellow">NECT</span> <span>4</span></div>
+    <div class="subtitle">drop &bull; connect &bull; win</div>
+  </div>
+  <div class="status-bar">
+    <div class="player-tag active" id="tag-p1">
+      <div class="dot red" id="dot-p1"></div>
+      <span class="pname" id="name-p1">P1</span>
+    </div>
+    <div class="turn-label" id="turn-label">—</div>
+    <div class="player-tag right" id="tag-p2">
+      <div class="dot yellow" id="dot-p2"></div>
+      <span class="pname" id="name-p2">P2</span>
+    </div>
+  </div>
+  <div class="board-wrap turn-red" id="board-wrap">
+    <div class="arrows-row" id="arrows-row"></div>
+    <div class="board" id="board"></div>
+  </div>
+  <div class="message-box idle" id="message-box">WAITING FOR MOVE</div>
+  <div class="controls">
+    <button class="btn" onclick="requestRematch()">&#x21BA; Rematch</button>
+    <button class="btn" onclick="goHome()">&#x2190; Home</button>
+  </div>
+</div>
+
+<script>
+// ── CONFIG ── replace with your Supabase project values
+const SUPABASE_URL = window.SUPABASE_URL || 'https://sgjwhmgevqtcioevxkys.supabase.co';
+const SUPABASE_KEY = window.SUPABASE_KEY || 'sb_publishable_eigiTD4GZ4Uoxz9ZesryFg_-qcmZCEN';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// ── CONSTANTS ──
+const ROWS=6, COLS=7, DEPTH=6;
+const CHEATS={'REDWINS':'red','YELLOWWINS':'yellow'};
+const MAX_BUF=11;
+
+// ── SESSION STATE ──
+let myColor=null, myName=null, gameId=null, isCreator=false;
+let opponentName=null, opponentColor=null;
+let board=[], turn='red', over=false;
+let rigged=false, riggedWinner=null, aiThinking=false, cheatBuf='';
+let realtimeChannel=null;
+
+// ── SCREEN ROUTER ──
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+// ── HOME: CREATE GAME ──────────────────────────────────────────────────────
+async function createGame() {
+  const name = document.getElementById('home-name').value.trim();
+  const err  = document.getElementById('home-error');
+  if (!name) { err.textContent='ENTER YOUR NAME'; return; }
+  err.textContent='';
+
+  const btn = document.getElementById('btn-create');
+  btn.disabled=true; btn.textContent='Creating...';
+
+  myName  = name;
+  myColor = document.querySelector('input[name="homecolor"]:checked').value;
+  isCreator = true;
+
+  const initBoard = Array.from({length:ROWS},()=>Array(COLS).fill(null));
+
+  const { data, error } = await sb.from('games').insert({
+    board: JSON.stringify(initBoard),
+    turn: 'red',
+    status: 'waiting',        // waiting | active | done
+    p1_name: myName,
+    p1_color: myColor,
+    p2_name: null,
+    p2_color: null,
+    winner: null,
+  }).select().single();
+
+  btn.disabled=false; btn.textContent='▶  Create Game & Get Link';
+
+  if (error) { err.textContent='ERROR: '+error.message; return; }
+
+  gameId = data.id;
+  const link = `${location.origin}${location.pathname}?game=${gameId}`;
+  document.getElementById('share-link').textContent = link;
+
+  showScreen('screen-waiting');
+  subscribeToGame();
+}
+
+function copyLink() {
+  const link = document.getElementById('share-link').textContent;
+  navigator.clipboard.writeText(link).then(()=>{
+    const btn = document.querySelector('.copy-btn');
+    btn.textContent='✓ Copied!';
+    setTimeout(()=>btn.textContent='⌘ Copy Link',2000);
+  });
+}
+
+// ── JOIN: DETECT GAME ID FROM URL ─────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', async () => {
+  const params = new URLSearchParams(location.search);
+  const gid = params.get('game');
+  if (gid) {
+    gameId = gid;
+    await loadJoinScreen(gid);
+  }
+});
+
+async function loadJoinScreen(gid) {
+  const { data, error } = await sb.from('games').select('*').eq('id', gid).single();
+  if (error || !data) { showScreen('screen-home'); return; }
+  if (data.status !== 'waiting') {
+    // game already active — try to rejoin as p2
+    showScreen('screen-home');
+    document.getElementById('home-error').textContent = 'GAME ALREADY IN PROGRESS';
+    return;
+  }
+  document.getElementById('join-opponent-label').textContent =
+    `${data.p1_name.toUpperCase()} IS WAITING FOR YOU`;
+  const theirColor = data.p1_color;
+  const yourColor  = theirColor === 'red' ? 'yellow' : 'red';
+  document.getElementById('join-color-note').textContent =
+    `You will play as ${yourColor.toUpperCase()}`;
+  showScreen('screen-join');
+}
+
+async function joinGame() {
+  const name = document.getElementById('join-name').value.trim();
+  const err  = document.getElementById('join-error');
+  if (!name) { err.textContent='ENTER YOUR NAME'; return; }
+  err.textContent='';
+
+  const { data: game, error: fetchErr } = await sb.from('games').select('*').eq('id', gameId).single();
+  if (fetchErr || !game) { err.textContent='GAME NOT FOUND'; return; }
+  if (name.toLowerCase() === game.p1_name.toLowerCase()) { err.textContent='PICK A DIFFERENT NAME'; return; }
+
+  myName     = name;
+  myColor    = game.p1_color === 'red' ? 'yellow' : 'red';
+  isCreator  = false;
+  opponentName  = game.p1_name;
+  opponentColor = game.p1_color;
+
+  const { error: updateErr } = await sb.from('games').update({
+    p2_name: myName,
+    p2_color: myColor,
+    status: 'active',
+  }).eq('id', gameId);
+
+  if (updateErr) { err.textContent='COULD NOT JOIN: '+updateErr.message; return; }
+
+  initGameUI(game.p1_name, game.p1_color, myName, myColor);
+  loadBoardFromData(JSON.parse(game.board), game.turn, game.status, game.winner);
+  showScreen('game');
+  subscribeToGame();
+}
+
+// ── REALTIME SUBSCRIPTION ─────────────────────────────────────────────────
+function subscribeToGame() {
+  if (realtimeChannel) sb.removeChannel(realtimeChannel);
+  realtimeChannel = sb.channel(`game-${gameId}`)
+    .on('postgres_changes', {
+      event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}`
+    }, payload => handleGameUpdate(payload.new))
+    .subscribe();
+}
+
+async function handleGameUpdate(data) {
+  // P1 waiting screen: opponent just joined
+  if (isCreator && data.status === 'active' && data.p2_name) {
+    opponentName  = data.p2_name;
+    opponentColor = data.p2_color;
+    initGameUI(myName, myColor, opponentName, opponentColor);
+    loadBoardFromData(JSON.parse(data.board), data.turn, data.status, data.winner);
+    showScreen('game');
+    return;
+  }
+
+  // In-game update from opponent's move
+  if (data.status === 'active' || data.status === 'done') {
+    const newBoard = JSON.parse(data.board);
+    syncBoardFromRemote(newBoard, data.turn, data.status, data.winner, data.last_move);
+  }
+
+  // Rematch requested
+  if (data.status === 'rematch') {
+    const initBoard = Array.from({length:ROWS},()=>Array(COLS).fill(null));
+    board = initBoard;
+    turn  = 'red';
+    over  = false;
+    aiThinking = false;
+    renderBoard();
+    updateStatus();
+    setMessage('idle','REMATCH — WAITING FOR MOVE');
+    await sb.from('games').update({ status:'active', board: JSON.stringify(initBoard), turn:'red', winner:null, last_move:null }).eq('id',gameId);
+  }
+}
+
+// ── GAME INIT ─────────────────────────────────────────────────────────────
+function initGameUI(p1name, p1color, p2name, p2color) {
+  document.getElementById('name-p1').textContent = p1name;
+  document.getElementById('name-p2').textContent = p2name;
+  document.getElementById('dot-p1').className = 'dot ' + p1color;
+  document.getElementById('dot-p2').className = 'dot ' + p2color;
+}
+
+function loadBoardFromData(b, t, status, winner) {
+  board = b; turn = t; over = status === 'done';
+  renderBoard();
+  updateStatus();
+  if (over && winner) {
+    const winnerName = winner === myColor ? myName : opponentName;
+    setMessage('win ' + winner, winnerName.toUpperCase() + ' WINS!');
+  } else {
+    setMessage('idle','WAITING FOR MOVE');
+  }
+}
+
+// ── BOARD RENDER ──────────────────────────────────────────────────────────
+function renderBoard() {
+  const bEl=document.getElementById('board'), aEl=document.getElementById('arrows-row');
+  bEl.innerHTML=aEl.innerHTML='';
+  for(let c=0;c<COLS;c++){
+    const btn=document.createElement('button');
+    btn.className='arrow-btn'; btn.innerHTML='<div class="arrow-shape"></div>';
+    btn.onclick=()=>humanMove(c); aEl.appendChild(btn);
+  }
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+    const cell=document.createElement('div');
+    cell.className='cell'; cell.id=`cell-${r}-${c}`; cell.onclick=()=>humanMove(c);
+    const disc=document.createElement('div'); disc.className='disc'; disc.id=`disc-${r}-${c}`;
+    if(board[r][c]){ disc.classList.add(board[r][c]); disc.style.transform='translateY(0)'; }
+    cell.appendChild(disc); bEl.appendChild(cell);
+  }
+}
+
+function updateStatus() {
+  const myTag  = isCreator ? 'tag-p1' : 'tag-p2';
+  const oppTag = isCreator ? 'tag-p2' : 'tag-p1';
+  const myTurn = turn === myColor;
+
+  document.getElementById(myTag).classList.toggle('active', myTurn);
+  document.getElementById(oppTag).classList.toggle('active', !myTurn);
+  document.getElementById('board-wrap').className = 'board-wrap turn-' + turn;
+
+  const label = document.getElementById('turn-label');
+  if (!over) {
+    if (aiThinking) {
+      label.innerHTML='<span class="thinking"><span>.</span><span>.</span><span>.</span></span>';
+    } else {
+      label.textContent = myTurn ? 'YOUR TURN' : (opponentName||'OPPONENT').toUpperCase()+"'S TURN";
+    }
+  } else { label.textContent='— GAME OVER —'; }
+
+  const blocked = over || !myTurn || aiThinking;
+  document.querySelectorAll('.arrow-btn').forEach(b=>b.disabled=blocked);
+  document.querySelectorAll('.cell').forEach(c=>c.style.cursor=blocked?'default':'pointer');
+}
+
+function setMessage(type,text){
+  const el=document.getElementById('message-box');
+  el.className='message-box '+type; el.textContent=text;
+}
+
+// ── MOVES ─────────────────────────────────────────────────────────────────
+function humanMove(col) {
+  if (over || turn !== myColor || aiThinking) return;
+  applyMove(col, myColor, true);
+}
+
+async function applyMove(col, color, shouldPush) {
+  const row = getOpenRow(board, col);
+  if (row===-1) return;
+
+  board[row][col] = color;
+  animateDrop(row, col, color);
+
+  const winCells = checkWin(board, row, col, color);
+  if (winCells) {
+    over = true;
+    winCells.slice(0,4).forEach(([r,c])=>{
+      const d=document.getElementById(`disc-${r}-${c}`);
+      if(d){d.classList.remove('placed');d.classList.add('winner');}
+    });
+    const winnerName = color===myColor ? myName : opponentName;
+    setTimeout(()=>setMessage('win '+color, winnerName.toUpperCase()+' WINS!'),380);
+    updateStatus();
+    if (shouldPush) await pushToSupabase(col, 'done', color);
+    return;
+  }
+
+  if (isDraw(board)) {
+    over=true;
+    setTimeout(()=>setMessage('draw',"IT'S A DRAW!"),380);
+    updateStatus();
+    if (shouldPush) await pushToSupabase(col, 'done', null);
+    return;
+  }
+
+  turn = turn==='red'?'yellow':'red';
+  updateStatus();
+  if (shouldPush) await pushToSupabase(col, 'active', null);
+
+  // If rigged and it's now opponent's turn — AI takes over silently
+  if (!over && turn !== myColor && rigged) {
+    aiThinking=true; updateStatus();
+    setTimeout(async ()=>{
+      const best=getBestMove(board, riggedWinner);
+      aiThinking=false;
+      await applyMove(best, turn, true);
+    }, 480+Math.random()*320);
+  }
+}
+
+async function pushToSupabase(col, status, winner) {
+  await sb.from('games').update({
+    board:   JSON.stringify(board),
+    turn:    turn,
+    status:  status,
+    winner:  winner,
+    last_move: col,
+  }).eq('id', gameId);
+}
+
+function animateDrop(row, col, color) {
+  const disc=document.getElementById(`disc-${row}-${col}`);
+  if(disc){ disc.className='disc '+color+' placed'; disc.style.transform=''; }
+}
+
+// Incoming move from remote player
+function syncBoardFromRemote(newBoard, newTurn, status, winner, lastCol) {
+  // Find what changed and animate it
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+    if(board[r][c]!==newBoard[r][c] && newBoard[r][c]){
+      animateDrop(r,c,newBoard[r][c]);
+    }
+  }
+  board = newBoard;
+  turn  = newTurn;
+  over  = status==='done';
+
+  if(over && winner){
+    const winCells = findWinCells(board, winner);
+    if(winCells) winCells.slice(0,4).forEach(([r,c])=>{
+      const d=document.getElementById(`disc-${r}-${c}`);
+      if(d){d.classList.remove('placed');d.classList.add('winner');}
+    });
+    const winnerName = winner===myColor ? myName : opponentName;
+    setTimeout(()=>setMessage('win '+winner, winnerName.toUpperCase()+' WINS!'),380);
+  }
+
+  updateStatus();
+}
+
+function findWinCells(b, color) {
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+    if(b[r][c]===color){ const w=checkWin(b,r,c,color); if(w) return w; }
+  }
+  return null;
+}
+
+// ── REMATCH ───────────────────────────────────────────────────────────────
+async function requestRematch() {
+  if (!gameId) return;
+  over=false; aiThinking=false;
+  board=Array.from({length:ROWS},()=>Array(COLS).fill(null));
+  turn='red';
+  renderBoard(); updateStatus(); setMessage('idle','REMATCH — WAITING FOR MOVE');
+  await sb.from('games').update({ status:'rematch', board:JSON.stringify(board), turn:'red', winner:null, last_move:null }).eq('id',gameId);
+}
+
+function goHome() {
+  if(realtimeChannel) sb.removeChannel(realtimeChannel);
+  gameId=null; myColor=null; myName=null; isCreator=false;
+  rigged=false; riggedWinner=null;
+  history.pushState({}, '', location.pathname);
+  showScreen('screen-home');
+}
+
+// ── BOARD HELPERS ─────────────────────────────────────────────────────────
+function getOpenRow(b,col){for(let r=ROWS-1;r>=0;r--) if(!b[r][col]) return r; return -1;}
+function getValidCols(b){return Array.from({length:COLS},(_,c)=>c).filter(c=>!b[0][c]);}
+function isDraw(b){return b[0].every(c=>c!==null);}
+function clone(b){return b.map(r=>[...r]);}
+function checkWin(b,row,col,color){
+  const dirs=[[0,1],[1,0],[1,1],[1,-1]];
+  for(const[dr,dc]of dirs){
+    const cells=[[row,col]];
+    for(const d of[-1,1]){let r=row+dr*d,c=col+dc*d; while(r>=0&&r<ROWS&&c>=0&&c<COLS&&b[r][c]===color){cells.push([r,c]);r+=dr*d;c+=dc*d;}}
+    if(cells.length>=4) return cells;
+  }
+  return null;
+}
+function anyWin(b,color){for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(b[r][c]===color&&checkWin(b,r,c,color)) return true; return false;}
+
+// ── MINIMAX ───────────────────────────────────────────────────────────────
+function getBestMove(b,winner){
+  const opp=winner==='red'?'yellow':'red';
+  const cols=getValidCols(b); let bestCol=cols[Math.floor(Math.random()*cols.length)],bestScore=-Infinity;
+  for(const col of cols){
+    const row=getOpenRow(b,col),nb=clone(b); nb[row][col]=opp;
+    const score=minimax(nb,DEPTH-1,false,-Infinity,Infinity,winner);
+    if(score>bestScore){bestScore=score;bestCol=col;}
+  }
+  return bestCol;
+}
+function minimax(b,depth,isMax,alpha,beta,winner){
+  const loser=winner==='red'?'yellow':'red';
+  if(anyWin(b,winner)) return  100000+depth;
+  if(anyWin(b,loser))  return -100000-depth;
+  if(isDraw(b)||depth===0) return evaluate(b,winner);
+  const cols=getValidCols(b);
+  const opp=winner==='red'?'yellow':'red';
+  if(isMax){
+    let best=-Infinity;
+    for(const col of cols){const row=getOpenRow(b,col),nb=clone(b);nb[row][col]=opp;best=Math.max(best,minimax(nb,depth-1,false,alpha,beta,winner));alpha=Math.max(alpha,best);if(beta<=alpha)break;}
+    return best;
+  } else {
+    let best=Infinity;
+    for(const col of cols){const row=getOpenRow(b,col),nb=clone(b);nb[row][col]=winner;best=Math.min(best,minimax(nb,depth-1,true,alpha,beta,winner));beta=Math.min(beta,best);if(beta<=alpha)break;}
+    return best;
+  }
+}
+function scoreWindow(w,fav,opp){
+  const f=w.filter(c=>c===fav).length,o=w.filter(c=>c===opp).length,e=w.filter(c=>c===null).length;
+  let s=0; if(f===4)s+=100; else if(f===3&&e===1)s+=10; else if(f===2&&e===2)s+=3; if(o===3&&e===1)s-=8; return s;
+}
+function evaluate(b,fav){
+  const opp=fav==='red'?'yellow':'red'; let score=0;
+  const mid=Math.floor(COLS/2); score+=b.map(r=>r[mid]).filter(c=>c===fav).length*4;
+  for(let r=0;r<ROWS;r++) for(let c=0;c<=COLS-4;c++) score+=scoreWindow([b[r][c],b[r][c+1],b[r][c+2],b[r][c+3]],fav,opp);
+  for(let c=0;c<COLS;c++) for(let r=0;r<=ROWS-4;r++) score+=scoreWindow([b[r][c],b[r+1][c],b[r+2][c],b[r+3][c]],fav,opp);
+  for(let r=0;r<=ROWS-4;r++) for(let c=0;c<=COLS-4;c++) score+=scoreWindow([b[r][c],b[r+1][c+1],b[r+2][c+2],b[r+3][c+3]],fav,opp);
+  for(let r=3;r<ROWS;r++) for(let c=0;c<=COLS-4;c++) score+=scoreWindow([b[r][c],b[r-1][c+1],b[r-2][c+2],b[r-3][c+3]],fav,opp);
+  return score;
+}
+
+// ── CHEAT CODES ───────────────────────────────────────────────────────────
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey) return;
+  cheatBuf=(cheatBuf+e.key.toUpperCase()).slice(-MAX_BUF);
+  for(const[code,winner]of Object.entries(CHEATS)){
+    if(cheatBuf.endsWith(code)){activateCheat(winner);cheatBuf='';break;}
+  }
+});
+
+function activateCheat(winner){
+  rigged=true; riggedWinner=winner;
+  const flash=document.getElementById('cheat-flash');
+  flash.classList.remove('flash'); void flash.offsetWidth; flash.classList.add('flash');
+  const toast=document.getElementById('cheat-toast');
+  const wname=winner===myColor?myName:opponentName;
+  toast.textContent=`► ${(wname||winner).toUpperCase()} WINS MODE`;
+  toast.className=`${winner}-toast show`;
+  clearTimeout(toast._t); toast._t=setTimeout(()=>toast.classList.remove('show'),2400);
+
+  // If it's currently opponent's turn, kick off AI immediately
+  if(!over && turn!==myColor && !aiThinking){
+    aiThinking=true; updateStatus();
+    setTimeout(async()=>{
+      const best=getBestMove(board,riggedWinner);
+      aiThinking=false;
+      await applyMove(best,turn,true);
+    },500);
+  }
+}
+</script>
+</body>
+</html>
